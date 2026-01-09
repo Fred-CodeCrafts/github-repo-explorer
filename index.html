@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>GitHub Repo Explorer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.13.0/gsap.min.js"></script>
+</head>
+
+<body class="bg-gray-100 text-gray-800">
+
+  <div class="max-w-6xl mx-auto p-6">
+    <h1 class="text-4xl font-bold mb-6 text-center text-blue-700">GitHub Repo Explorer</h1>
+
+    <!-- Inputs -->
+    <div class="flex flex-col md:flex-row gap-2 mb-4 items-center">
+      <input id="repoUrl" type="text" placeholder="GitHub URL (e.g., https://github.com/aws)"
+        class="flex-1 p-3 rounded border border-gray-300 shadow focus:outline-none focus:ring-2 focus:ring-blue-400">
+      <button id="fetchBtn" class="bg-blue-600 text-white px-4 py-2 rounded shadow hover:bg-blue-700 transition">Fetch
+        Repos</button>
+      <select id="limitSelect" class="p-2 border rounded shadow">
+        <option value="50">Limit: 50</option>
+        <option value="100" selected>Limit: 100</option>
+        <option value="200">Limit: 200</option>
+        <option value="500">Limit: 500</option>
+      </select>
+    </div>
+
+    <!-- Filters -->
+    <div class="flex flex-wrap gap-3 mb-4 items-center">
+      <label class="flex items-center gap-1"><input type="checkbox" class="fieldToggle" value="name" checked>
+        Name</label>
+      <label class="flex items-center gap-1"><input type="checkbox" class="fieldToggle" value="description" checked>
+        Description</label>
+      <label class="flex items-center gap-1"><input type="checkbox" class="fieldToggle" value="language" checked>
+        Language</label>
+      <label class="flex items-center gap-1"><input type="checkbox" class="fieldToggle" value="stargazers_count"
+          checked> Stars</label>
+
+      <label class="flex items-center gap-1">
+        Filter by Year:
+        <select id="yearFilter" class="p-2 border rounded shadow max-h-40 overflow-y-scroll">
+          <option value="">All Years</option>
+          <option value="2026">2026</option>
+          <option value="2025">2025</option>
+          <option value="2024">2024</option>
+          <option value="2023">2023</option>
+          <option value="2022">2022</option>
+        </select>
+      </label>
+
+      <input type="text" id="nameSearch" placeholder="Search repo name..."
+        class="p-2 border rounded shadow flex-1 md:flex-none">
+    </div>
+
+    <!-- Actions -->
+    <div class="flex gap-2 mb-4">
+      <button id="downloadJSON"
+        class="bg-green-600 text-white px-4 py-2 rounded shadow hover:bg-green-700 transition">Download JSON</button>
+      <button id="downloadTXT"
+        class="bg-gray-600 text-white px-4 py-2 rounded shadow hover:bg-gray-700 transition">Download TXT</button>
+      <button id="reFetchBtn"
+        class="bg-yellow-500 text-white px-4 py-2 rounded shadow hover:bg-yellow-600 transition">Re-fetch</button>
+    </div>
+
+    <!-- Loading / Error -->
+    <div id="loading" class="hidden flex justify-center items-center my-6">
+      <div class="w-12 h-12 border-4 border-blue-400 border-dashed rounded-full animate-spin"></div>
+      <span class="ml-3 text-blue-700 font-semibold">Loading Repositories...</span>
+    </div>
+
+    <div id="errorMsg" class="hidden bg-red-100 text-red-700 p-3 rounded mb-4 font-semibold">
+      Failed to fetch repos. <button id="retryBtn" class="underline text-blue-600">Retry</button>
+    </div>
+
+    <!-- Table -->
+    <div class="overflow-x-auto bg-white shadow rounded">
+      <table id="repoTable" class="min-w-full">
+        <thead id="tableHead" class="bg-gray-200"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const fetchBtn = document.getElementById('fetchBtn');
+    const reFetchBtn = document.getElementById('reFetchBtn');
+    const retryBtn = document.getElementById('retryBtn');
+    const repoTableHead = document.getElementById('tableHead');
+    const repoTableBody = document.getElementById('tableBody');
+    const downloadJSON = document.getElementById('downloadJSON');
+    const downloadTXT = document.getElementById('downloadTXT');
+    const yearFilterSelect = document.getElementById('yearFilter');
+    const nameSearchInput = document.getElementById('nameSearch');
+    const limitSelect = document.getElementById('limitSelect');
+    const loadingDiv = document.getElementById('loading');
+    const errorDiv = document.getElementById('errorMsg');
+
+    let currentData = [];
+    let lastOwner = '';
+    let lastLimit = 100;
+
+    async function fetchRepos(owner, limit) {
+      loadingDiv.classList.remove('hidden');
+      errorDiv.classList.add('hidden');
+      currentData = [];
+      repoTableHead.innerHTML = '';
+      repoTableBody.innerHTML = '';
+
+      try {
+        let page = 1;
+        let allRepos = [];
+        while (allRepos.length < limit) {
+          const res = await fetch(`https://api.github.com/users/${owner}/repos?per_page=100&page=${page}`);
+          if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+          const repos = await res.json();
+          if (!repos.length) break;
+          allRepos = allRepos.concat(repos);
+          page++;
+        }
+
+        currentData = allRepos.slice(0, limit);
+        renderTable();
+        gsap.from("#repoTable", { duration: 0.6, opacity: 0, y: 20 });
+      } catch (err) {
+        errorDiv.classList.remove('hidden');
+      } finally {
+        loadingDiv.classList.add('hidden');
+      }
+    }
+
+    function renderTable() {
+      const fields = Array.from(document.querySelectorAll('.fieldToggle:checked')).map(f => f.value);
+      const yearFilter = parseInt(yearFilterSelect.value);
+      const nameSearch = nameSearchInput.value.toLowerCase();
+
+      let filteredData = currentData;
+      if (yearFilter) filteredData = filteredData.filter(r => new Date(r.updated_at).getFullYear() === yearFilter);
+      if (nameSearch) filteredData = filteredData.filter(r => r.name.toLowerCase().includes(nameSearch));
+
+      repoTableHead.innerHTML = '<tr>' + fields.map(f => `<th class="p-2 border-b">${f}</th>`).join('') + '</tr>';
+      repoTableBody.innerHTML = filteredData.map(r => {
+        return '<tr class="hover:bg-gray-50 transition">' + fields.map(f => `<td class="p-2 border-b">${r[f] ?? ''}</td>`).join('') + '</tr>';
+      }).join('');
+    }
+
+    // Event listeners
+    fetchBtn.addEventListener('click', () => {
+      const url = document.getElementById('repoUrl').value.trim();
+      if (!url) return alert('Enter GitHub URL!');
+      const parts = url.split('/');
+      const owner = parts[parts.length - 1] || parts[parts.length - 2];
+      const limit = parseInt(limitSelect.value);
+      lastOwner = owner;
+      lastLimit = limit;
+      fetchRepos(owner, limit);
+    });
+
+    reFetchBtn.addEventListener('click', () => {
+      if (!lastOwner) return alert('No previous fetch.');
+      fetchRepos(lastOwner, lastLimit);
+    });
+
+    retryBtn.addEventListener('click', () => {
+      if (!lastOwner) return alert('No previous fetch.');
+      fetchRepos(lastOwner, lastLimit);
+    });
+
+    document.querySelectorAll('.fieldToggle').forEach(cb => cb.addEventListener('change', renderTable));
+    yearFilterSelect.addEventListener('change', renderTable);
+    nameSearchInput.addEventListener('input', renderTable);
+
+    // Download JSON
+    downloadJSON.addEventListener('click', () => {
+      const fields = Array.from(document.querySelectorAll('.fieldToggle:checked')).map(f => f.value);
+      const yearFilter = parseInt(yearFilterSelect.value);
+      const nameSearch = nameSearchInput.value.toLowerCase();
+
+      let data = currentData;
+      if (yearFilter) data = data.filter(r => new Date(r.updated_at).getFullYear() === yearFilter);
+      if (nameSearch) data = data.filter(r => r.name.toLowerCase().includes(nameSearch));
+      data = data.map(r => {
+        const obj = {};
+        fields.forEach(f => obj[f] = r[f]);
+        return obj;
+      });
+
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'repos.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // Download TXT
+    downloadTXT.addEventListener('click', () => {
+      const fields = Array.from(document.querySelectorAll('.fieldToggle:checked')).map(f => f.value);
+      const yearFilter = parseInt(yearFilterSelect.value);
+      const nameSearch = nameSearchInput.value.toLowerCase();
+
+      let data = currentData;
+      if (yearFilter) data = data.filter(r => new Date(r.updated_at).getFullYear() === yearFilter);
+      if (nameSearch) data = data.filter(r => r.name.toLowerCase().includes(nameSearch));
+
+      const lines = data.map(r => fields.map(f => r[f] ?? '').join('\t'));
+      const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'repos.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+
+</html>
